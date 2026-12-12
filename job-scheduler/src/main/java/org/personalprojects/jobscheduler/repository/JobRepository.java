@@ -7,5 +7,5 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public interface JobRepository extends JpaRepository<Job, Integer> {
-    List<Job> getJobsByNextRunBefore(long nextRunBefore);
+    List<Job> findByNextRunLessThanEqual(LocalDateTime cutoff);
 }

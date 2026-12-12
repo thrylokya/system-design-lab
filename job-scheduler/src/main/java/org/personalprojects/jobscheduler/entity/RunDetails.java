@@ -12,7 +12,6 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.SequenceGenerator;
 import jakarta.persistence.Table;
-import org.personalprojects.jobscheduler.enums.StatusEnum;
 
 @Entity
 @Table(name = "run_details")
@@ -31,7 +30,7 @@ public class RunDetails extends RunRecord {
     protected RunDetails() {
     }
 
-    public RunDetails(Job job, StatusEnum status, LocalDateTime runStartTime, LocalDateTime runEndTime) {
+    public RunDetails(Job job, String status, LocalDateTime runStartTime, LocalDateTime runEndTime) {
         super(status, runStartTime, runEndTime);
         this.job = job;
     }

@@ -11,7 +11,6 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
-import org.personalprojects.jobscheduler.enums.StatusEnum;
 
 @Entity
 @Table(name = "run_retry_details")
@@ -32,7 +31,7 @@ public class RunRetryDetails extends RunRecord {
     protected RunRetryDetails() {
     }
 
-    public RunRetryDetails(RunDetails run, int retryCount, StatusEnum status,
+    public RunRetryDetails(RunDetails run, int retryCount, String status,
                            LocalDateTime runStartTime, LocalDateTime runEndTime) {
         super(status, runStartTime, runEndTime);
         this.run = run;

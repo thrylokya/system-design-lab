@@ -31,12 +31,8 @@ public class Job {
     @Column(name = "cron_expression", length = 100)
     private String cronExpression;
 
-    public void setNextRun(long nextRun) {
-        this.nextRun = nextRun;
-    }
-
     @Column(name = "next_run")
-    private long nextRun;
+    private LocalDateTime nextRun;
 
     @Lob
     @Column(name = "script_to_run")
@@ -46,7 +42,7 @@ public class Job {
     }
 
     public Job(String userId, String cronExpression, String scriptToRun,
-               LocalDateTime createdDate, long nextRun) {
+               LocalDateTime createdDate, LocalDateTime nextRun) {
         this.userId = userId;
         this.cronExpression = cronExpression;
         this.scriptToRun = scriptToRun;
@@ -75,8 +71,12 @@ public class Job {
         return cronExpression;
     }
 
-    public long getNextRun() {
+    public LocalDateTime getNextRun() {
         return nextRun;
+    }
+
+    public void setNextRun(LocalDateTime nextRun) {
+        this.nextRun = nextRun;
     }
 
     public String getScriptToRun() {

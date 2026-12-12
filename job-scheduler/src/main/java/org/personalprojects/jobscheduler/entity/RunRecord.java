@@ -7,15 +7,14 @@ import java.time.temporal.ChronoUnit;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.MappedSuperclass;
-import org.personalprojects.jobscheduler.enums.StatusEnum;
 
 @MappedSuperclass
 abstract class RunRecord {
 
     @Column(name = "status", length = 50)
-    private StatusEnum status;
+    private String status;
 
-    public void setStatus(StatusEnum status) {
+    public void setStatus(String status) {
         this.status = status;
     }
 
@@ -46,19 +45,19 @@ abstract class RunRecord {
     protected RunRecord() {
     }
 
-    protected RunRecord(StatusEnum status, LocalDateTime runStartTime, LocalDateTime runEndTime) {
+    protected RunRecord(String status, LocalDateTime runStartTime, LocalDateTime runEndTime) {
         updateDetails(status, runStartTime, runEndTime);
         createdDate = lastModifiedDate;
     }
 
-    public void updateDetails(StatusEnum status, LocalDateTime runStartTime, LocalDateTime runEndTime) {
+    public void updateDetails(String status, LocalDateTime runStartTime, LocalDateTime runEndTime) {
         this.status = status;
         this.runStartTime = runStartTime;
         this.runEndTime = runEndTime;
         lastModifiedDate = LocalDateTime.now(ZoneOffset.UTC).truncatedTo(ChronoUnit.MICROS);
     }
 
-    public StatusEnum getStatus() {
+    public String getStatus() {
         return status;
     }
 

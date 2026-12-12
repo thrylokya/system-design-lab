@@ -1,20 +1,22 @@
 package org.personalprojects.jobscheduler.queue;
 
-import java.util.ArrayDeque;
-import java.util.Queue;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 
 public class JobQueue {
-    private static Queue<Integer> runQueue = new ArrayDeque<>();
+    private static final int MAX_SIZE = 10;
+
+    private static final BlockingQueue<Integer> runQueue = new ArrayBlockingQueue<>(MAX_SIZE);
 
     private JobQueue(){
     }
 
-    synchronized public static void enqueue(int runId){
+    public static void enqueue(int runId){
         runQueue.add(runId);
     }
 
-    synchronized public static int dequeue(){
-        return runQueue.poll();
+    public static int dequeue() throws InterruptedException {
+        return runQueue.take();
     }
 
     public static boolean isEmpty(){
@@ -23,5 +25,11 @@ public class JobQueue {
 
     public static int getSize(){
         return runQueue.size();
+    }
+    public static boolean isFull(){
+        return getRemainingCapacity() == 0;
+    }
+    public static int getRemainingCapacity(){
+        return runQueue.remainingCapacity();
     }
 }
