@@ -4,6 +4,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 import org.personalprojects.jobscheduler.entity.Job;
@@ -17,7 +18,7 @@ import org.springframework.stereotype.Service;
 public class SchedulerEngine {
     private final JobRepository jobRepository;
     private final JobRunRepository jobRunRepository;
-    Sched
+    ExecutorService executorService = Executors.newFixedThreadPool(10);
 
     SchedulerEngine(JobRepository jobRepository, JobRunRepository runRepository) {
         this.jobRepository = jobRepository;
@@ -30,10 +31,16 @@ public class SchedulerEngine {
     }
 
     void scheduleDueJobs(LocalDateTime cutoff) {
-        List<Job> jobs = jobRepository.findByNextRunLessThanEqual(cutoff);
+        List<Job> jobs = jobRepository.findByNextRunLessThanEqualOrderByNextRunAsc(cutoff);
         for (Job job : jobs) {
-            LocalDateTime nextRun = CronExpression.parse(job.getCronExpression()).next(cutoff);
-            jobRunRepository.scheduleJobs(job, nextRun);
+            int jobId = job.getJobId();
+            LocalDateTime observedDueAt = job.getNextRun();
+            String cronExpression = job.getCronExpression();
+            executorService.submit(() -> {
+                System.out.println("picking up the job" + Thread.currentThread().getName());
+                LocalDateTime nextRun = CronExpression.parse(cronExpression).next(cutoff);
+                jobRunRepository.scheduleJobs(jobId, observedDueAt, nextRun);
+            });
         }
     }
 }

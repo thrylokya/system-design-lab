@@ -34,7 +34,7 @@ public class ExecutionEngine {
     private final RunRepository runRepository;
     private final Duration scriptTimeout;
     private final ExecutorService workerExecutor = Executors.newSingleThreadExecutor();
-    private final ExecutorService jobExecutor = Executors.newSingleThreadExecutor();
+    private final ExecutorService jobExecutor = Executors.newFixedThreadPool(10);
     private Future<?> workerTask;
 
     @Autowired
@@ -85,12 +85,16 @@ public class ExecutionEngine {
     }
 
     public void executeJob() {
-        try {
+        {
             while (!Thread.currentThread().isInterrupted()) {
-                executeRun(JobQueue.dequeue());
+                jobExecutor.submit(() -> {
+                    try {
+                        executeRun(JobQueue.dequeue());
+                    } catch (InterruptedException e) {
+                        throw new RuntimeException(e);
+                    }
+                });
             }
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
         }
     }
 
