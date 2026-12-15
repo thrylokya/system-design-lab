@@ -8,7 +8,6 @@ import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -21,6 +20,7 @@ import org.personalprojects.jobscheduler.repository.RunRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.data.domain.Limit;
@@ -30,37 +30,52 @@ import org.springframework.stereotype.Service;
 @Service
 public class ExecutionEngine {
     private static final Logger log = LoggerFactory.getLogger(ExecutionEngine.class);
+    private static final int DEFAULT_WORKER_COUNT = 10;
 
     private final RunRepository runRepository;
     private final Duration scriptTimeout;
-    private final ExecutorService workerExecutor = Executors.newSingleThreadExecutor();
-    private final ExecutorService jobExecutor = Executors.newFixedThreadPool(10);
-    private Future<?> workerTask;
+    private final int workerCount;
+    private final ExecutorService workerExecutor;
+    private boolean workersStarted;
 
-    @Autowired
     public ExecutionEngine(RunRepository runRepository) {
-        this(runRepository, Duration.ofMinutes(5));
+        this(runRepository, Duration.ofMinutes(5), DEFAULT_WORKER_COUNT);
     }
 
-    ExecutionEngine(RunRepository runRepository, Duration scriptTimeout) {
+    @Autowired
+    ExecutionEngine(RunRepository runRepository,
+                    @Value("${scheduler.execution.workers:" + DEFAULT_WORKER_COUNT + "}") int workerCount) {
+        this(runRepository, Duration.ofMinutes(5), workerCount);
+    }
+
+    ExecutionEngine(RunRepository runRepository, Duration scriptTimeout, int workerCount) {
         this.runRepository = runRepository;
         this.scriptTimeout = scriptTimeout;
+        this.workerCount = workerCount;
+        this.workerExecutor = Executors.newFixedThreadPool(workerCount);
     }
 
     @EventListener(ApplicationReadyEvent.class)
-    public void startWorker() {
-        workerTask = workerExecutor.submit(this::executeJob);
+    public synchronized void startWorker() {
+        if (workersStarted || workerExecutor.isShutdown()) {
+            return;
+        }
+        workersStarted = true;
+        for (int worker = 0; worker < workerCount; worker++) {
+            workerExecutor.execute(this::executeJob);
+        }
     }
 
     @PreDestroy
     public void stopWorker() {
-        if (workerTask != null) {
-            workerTask.cancel(true);
+        synchronized (this) {
+            if (!workerExecutor.isShutdown()) {
+                workerExecutor.shutdownNow();
+            }
         }
-        workerExecutor.shutdown();
         try {
             if (!workerExecutor.awaitTermination(5, TimeUnit.SECONDS)) {
-                log.warn("Execution worker did not stop within five seconds");
+                log.warn("Execution workers did not stop within five seconds");
             }
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
@@ -68,7 +83,10 @@ public class ExecutionEngine {
     }
 
     @Scheduled(fixedDelay = 1000)
-    public void execute() {
+    public synchronized void execute() {
+        if (workerExecutor.isShutdown()) {
+            return;
+        }
         int remainingCapacity = JobQueue.getRemainingCapacity();
         if (remainingCapacity == 0) {
             return;
@@ -85,16 +103,17 @@ public class ExecutionEngine {
     }
 
     public void executeJob() {
-        {
+        try {
             while (!Thread.currentThread().isInterrupted()) {
-                jobExecutor.submit(() -> {
-                    try {
-                        executeRun(JobQueue.dequeue());
-                    } catch (InterruptedException e) {
-                        throw new RuntimeException(e);
-                    }
-                });
+                int runId = JobQueue.dequeue();
+                try {
+                    executeRun(runId);
+                } catch (RuntimeException failure) {
+                    log.error("Execution failed for run {}", runId, failure);
+                }
             }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
         }
     }
 

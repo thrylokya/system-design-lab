@@ -12,6 +12,10 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.Optional;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,7 +37,7 @@ class ExecutionEngineProcessTests {
 
     @Test
     void workerContinuesAfterTimeoutAndLaunchFailure() {
-        ExecutionEngine engine = new ExecutionEngine(runRepository, Duration.ofSeconds(2));
+        ExecutionEngine engine = new ExecutionEngine(runRepository, Duration.ofSeconds(2), 1);
         RunDetails timedOut = stubRun(1, "exec sleep 30");
         RunDetails launchFailure = stubRun(2, "exit \0");
         RunDetails verboseSuccess = stubRun(3, "printf '%262144s' x; printf '%262144s' x >&2");
@@ -61,7 +65,7 @@ class ExecutionEngineProcessTests {
         Path pidFile = directory.resolve("script.pid");
         String quotedPath = "'" + pidFile.toString().replace("'", "'\"'\"'") + "'";
         RunDetails run = stubRun(1, "echo $$ > " + quotedPath + "; exec sleep 30");
-        ExecutionEngine engine = new ExecutionEngine(runRepository) {
+        ExecutionEngine engine = new ExecutionEngine(runRepository, Duration.ofMinutes(5), 1) {
             @Override
             public void executeJob() {
                 try (MockedStatic<JobQueue> queue = mockStatic(JobQueue.class)) {
@@ -90,6 +94,51 @@ class ExecutionEngineProcessTests {
                 child.destroyForcibly();
             }
         }
+    }
+
+    @Test
+    void limitsConcurrentRunsAndStopsAllWorkers() throws InterruptedException {
+        var waitingRuns = new ArrayBlockingQueue<Integer>(3);
+        waitingRuns.add(1);
+        waitingRuns.add(2);
+        waitingRuns.add(3);
+        var firstTwoStarted = new CountDownLatch(2);
+        var thirdStarted = new CountDownLatch(1);
+        var workersStopped = new CountDownLatch(2);
+        var finishRun = new Semaphore(0);
+        ExecutionEngine engine = new ExecutionEngine(runRepository, Duration.ofMinutes(5), 2) {
+            @Override
+            public void executeJob() {
+                try (MockedStatic<JobQueue> queue = mockStatic(JobQueue.class)) {
+                    queue.when(JobQueue::dequeue).thenAnswer(ignored -> waitingRuns.take());
+                    super.executeJob();
+                } finally {
+                    workersStopped.countDown();
+                }
+            }
+
+            @Override
+            void executeRun(int runId) throws InterruptedException {
+                if (runId == 3) {
+                    thirdStarted.countDown();
+                } else {
+                    firstTwoStarted.countDown();
+                    finishRun.acquire();
+                }
+            }
+        };
+
+        try {
+            engine.startWorker();
+            assertThat(firstTwoStarted.await(5, TimeUnit.SECONDS)).isTrue();
+            assertThat(waitingRuns).containsExactly(3);
+
+            finishRun.release();
+            assertThat(thirdStarted.await(5, TimeUnit.SECONDS)).isTrue();
+        } finally {
+            engine.stopWorker();
+        }
+        assertThat(workersStopped.getCount()).isZero();
     }
 
     private RunDetails stubRun(int runId, String script) {
